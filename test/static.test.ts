@@ -216,6 +216,81 @@ describeMatrix("serve static", (t, { it, expect }) => {
     expect(await res.text()).toBe("");
   });
 
+  it("Handles precondition (if-match)", async () => {
+    const mismatch = await t.fetch("/test.png", {
+      headers: { "if-match": '"nope"' },
+    });
+    expect(mismatch.status).toEqual(412);
+
+    // `*` matches any existing representation.
+    const wildcard = await t.fetch("/test.png", {
+      headers: { "if-match": "*", "accept-encoding": "identity" },
+    });
+    expect(wildcard.status).toEqual(200);
+    expect(await wildcard.text()).toBe("asset:/test.png");
+  });
+
+  it("Handles precondition (if-unmodified-since)", async () => {
+    const lastModified = new Date(1_700_000_000_000);
+    const stale = await t.fetch("/test.png", {
+      headers: {
+        "if-unmodified-since": new Date(lastModified.getTime() - 1_000).toUTCString(),
+      },
+    });
+    expect(stale.status).toEqual(412);
+
+    const fresh = await t.fetch("/test.png", {
+      headers: { "if-unmodified-since": lastModified.toUTCString() },
+    });
+    expect(fresh.status).toEqual(200);
+
+    // An unparsable date is ignored (RFC 9110 §13.1.4).
+    const invalid = await t.fetch("/test.png", {
+      headers: { "if-unmodified-since": "not a date" },
+    });
+    expect(invalid.status).toEqual(200);
+  });
+
+  it("Evaluates if-match before if-unmodified-since and if-none-match", async () => {
+    t.app.all("/strong/**", (event) =>
+      serveStatic(event, {
+        getContents: (id) => `asset:${id}`,
+        getMeta: (id) => ({
+          type: "text/plain",
+          path: id,
+          etag: '"v1"',
+          mtime: 1_700_000_000_000,
+        }),
+      }),
+    );
+
+    const staleDate = new Date(1_700_000_000_000 - 1_000).toUTCString();
+
+    // A matching strong If-Match makes If-Unmodified-Since irrelevant.
+    const matched = await t.fetch("/strong/a.txt", {
+      headers: { "if-match": '"v1"', "if-unmodified-since": staleDate },
+    });
+    expect(matched.status).toEqual(200);
+
+    // A failed If-Match wins over a matching If-None-Match (412, not 304).
+    const failed = await t.fetch("/strong/a.txt", {
+      headers: { "if-match": '"v2"', "if-none-match": '"v1"' },
+    });
+    expect(failed.status).toEqual(412);
+
+    // Strong comparison: a weak tag in the request never matches.
+    const weakRequest = await t.fetch("/strong/a.txt", {
+      headers: { "if-match": 'W/"v1"' },
+    });
+    expect(weakRequest.status).toEqual(412);
+
+    // One matching entry in a list is enough.
+    const list = await t.fetch("/strong/a.txt", {
+      headers: { "if-match": '"v0", "v1"' },
+    });
+    expect(list.status).toEqual(200);
+  });
+
   it("Returns 404 if not found", async () => {
     const res = await t.fetch("/404/test.png");
     expect(res.status).toEqual(404);

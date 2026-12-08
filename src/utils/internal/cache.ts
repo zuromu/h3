@@ -48,6 +48,58 @@ export function isCacheMatch(
   return false;
 }
 
+/**
+ * Evaluate the `If-Match` and `If-Unmodified-Since` preconditions
+ * (RFC 9110 §13.1.1 and §13.1.4), returning `true` when the request must be
+ * answered with `412 Precondition Failed`.
+ *
+ * `If-Match` uses the strong comparison function, so a weak entity-tag never
+ * matches. `If-Unmodified-Since` is only evaluated when `If-Match` is absent,
+ * and an unparsable date is ignored.
+ */
+export function isPreconditionFailed(
+  headers: Headers,
+  validators: {
+    etag?: string;
+    lastModified?: Date;
+  },
+): boolean {
+  const ifMatch = headers.get("if-match");
+  if (ifMatch) {
+    if (ifMatch.trim() === "*") {
+      return false;
+    }
+    return !validators.etag || !matchStrongETag(ifMatch, validators.etag);
+  }
+  if (validators.lastModified) {
+    const ifUnmodifiedSince = headers.get("if-unmodified-since");
+    if (ifUnmodifiedSince) {
+      const ifUnmodifiedSinceDate = new Date(ifUnmodifiedSince);
+      if (
+        !Number.isNaN(ifUnmodifiedSinceDate.getTime()) &&
+        ifUnmodifiedSinceDate < validators.lastModified
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Strong comparison of an `If-Match` field-value against the current ETag
+ * (RFC 9110 §8.8.3.2): both tags must be strong and their opaque-tags equal.
+ */
+function matchStrongETag(ifMatch: string, etag: string): boolean {
+  if (etag.startsWith("W/")) {
+    return false;
+  }
+  return splitETags(ifMatch).some((tag) => {
+    const value = tag.trim();
+    return !value.startsWith("W/") && value === etag;
+  });
+}
+
 function opaqueTag(tag: string): string {
   return tag.startsWith("W/") ? tag.slice(2) : tag;
 }
