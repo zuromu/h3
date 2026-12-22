@@ -390,6 +390,56 @@ describe("handler.ts", () => {
       });
     });
 
+    it("request body methods on a validated request", async () => {
+      const handler = defineValidatedHandler({
+        validate: {
+          body: z.object({ a: z.number() }),
+        },
+        async handler(event) {
+          const errors: Record<string, string> = {};
+          for (const name of ["text", "formData", "arrayBuffer", "blob", "bytes"] as const) {
+            try {
+              const value = (event.req as any)[name]();
+              if (value instanceof Promise) await value;
+              errors[name] = "ok";
+            } catch (error: any) {
+              errors[name] = `${error.name}: ${error.message}`;
+            }
+          }
+
+          const cloned = event.req.clone();
+          return {
+            errors,
+            json: await event.req.json(),
+            clonedJson: await cloned.json(),
+          };
+        },
+      });
+
+      const res = await handler.fetch(
+        toRequest("/", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ a: 1 }),
+        }),
+      );
+
+      expect(await res.json()).toEqual({
+        errors: {
+          text: "TypeError: Cannot access .text on request with JSON validation enabled. Use .json() instead.",
+          formData:
+            "TypeError: Cannot access .formData on request with JSON validation enabled. Use .json() instead.",
+          arrayBuffer:
+            "TypeError: Cannot access .arrayBuffer on request with JSON validation enabled. Use .json() instead.",
+          blob: "TypeError: Cannot access .blob on request with JSON validation enabled. Use .json() instead.",
+          bytes:
+            "TypeError: Cannot access .bytes on request with JSON validation enabled. Use .json() instead.",
+        },
+        json: { a: 1 },
+        clonedJson: { a: 1 },
+      });
+    });
+
     it("invalid body", async () => {
       const res = await handler.fetch(
         toRequest("/?id=123", {

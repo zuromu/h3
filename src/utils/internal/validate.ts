@@ -100,7 +100,7 @@ export function validateHeaders(
 }
 
 // prettier-ignore
-const reqBodyKeys = /* @__PURE__ */ new Set(["body", "text", "formData", "arrayBuffer"]);
+const reqBodyKeys = /* @__PURE__ */ new Set(["body", "text", "formData", "arrayBuffer", "blob", "bytes"]);
 
 export function validatedRequest(
   req: ServerRequest,
@@ -138,12 +138,17 @@ export function validatedRequest(
               return result.value;
             });
         };
+      } else if (prop === "clone") {
+        return function _validatedClone() {
+          return validatedRequest(req.clone(), validate);
+        };
       } else if (reqBodyKeys.has(prop)) {
         throw new TypeError(
           `Cannot access .${prop} on request with JSON validation enabled. Use .json() instead.`,
         );
       }
-      return Reflect.get(req, prop);
+      const value = Reflect.get(req, prop);
+      return typeof value === "function" ? (value as Function).bind(req) : value;
     },
   });
 }
