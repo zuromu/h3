@@ -94,6 +94,19 @@ describeMatrix("app", (t, { it, expect, describe }) => {
     expect(await res.text()).toBe("<h1>Hello World</h1>");
   });
 
+  // Regression: Blob without type should not set content-type header to empty string
+  it("does not set empty content-type for Blob without type", async () => {
+    t.app.use(() => {
+      return new Blob(["<h1>Hello World</h1>"]);
+    });
+    const res = await t.fetch("/");
+
+    // Without the fix, this would be "" (empty string)
+    // With the fix, this should be null (header not set)
+    expect(res.headers.get("content-type")).toBeNull();
+    expect(await res.text()).toBe("<h1>Hello World</h1>");
+  });
+
   it("can return File directly", async () => {
     t.app.use(
       () =>
